@@ -47,12 +47,12 @@ data class AutomationState(
  * after failed authentication attempts.
  */
 class AutomationServer(
-    context: Context,
+    private val appContext: Context,
     private val api: ConcatApi,
     private val scope: CoroutineScope,
     val port: Int = DEFAULT_PORT,
 ) {
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val running = AtomicBoolean(false)
     private val connectedCount = AtomicInteger(0)
     private val failedAuthAttempts = AtomicInteger(0)
@@ -85,6 +85,15 @@ class AutomationServer(
     }
 
     fun start() {
+        AutomationService.start(appContext)
+    }
+
+    fun stop() {
+        stopServerOnly()
+        AutomationService.stop(appContext)
+    }
+
+    internal fun startServerOnly() {
         if (!running.compareAndSet(false, true)) return
         _state.update { it.copy(error = null) }
         val pool = Executors.newCachedThreadPool()
@@ -122,7 +131,7 @@ class AutomationServer(
         }
     }
 
-    fun stop() {
+    internal fun stopServerOnly() {
         if (!running.compareAndSet(true, false)) return
         closeSocket()
         clients.forEach { writer ->

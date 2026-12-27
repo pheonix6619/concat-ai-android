@@ -10,6 +10,7 @@ from pathlib import Path
 from analyze import main_analyze
 from engine import ConcatClient, render_with_ffmpeg
 from planner import build_plan
+from templates import render_stacked_shutter
 
 
 def main() -> None:
@@ -58,6 +59,14 @@ def main() -> None:
     p_call.add_argument("--port", type=int, default=7420)
     p_call.add_argument("--token", required=True)
 
+    p_tpl = sub.add_parser("template", help="Render a viral reel template (stacked_shutter)")
+    p_tpl.add_argument("--name", choices=["stacked_shutter"], default="stacked_shutter")
+    p_tpl.add_argument("--input", required=True, help="Folder of photos (ordered)")
+    p_tpl.add_argument("--audio-from", help="Optional video/audio file to reuse soundtrack")
+    p_tpl.add_argument("--words", default="THIS,IS,YOUR,SIGN,TO", help="Comma-separated strip words")
+    p_tpl.add_argument("--hero", default="EXPLORE", help="Center hero title")
+    p_tpl.add_argument("-o", "--output", required=True)
+
     args = parser.parse_args()
     if args.command == "analyze":
         result = main_analyze(args.input, args.ref, args.keyframes)
@@ -101,6 +110,12 @@ def main() -> None:
         params = json.loads(args.params)
         with ConcatClient(args.host, args.port, args.token) as client:
             print(json.dumps(client.call(args.method, **params), indent=2))
+    elif args.command == "template":
+        from analyze import collect_media_inputs
+        photos = [p for p in collect_media_inputs(args.input) if Path(p).suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}]
+        words = [w.strip() for w in args.words.split(",") if w.strip()]
+        res = render_stacked_shutter(photos, args.output, audio_source=args.audio_from, strip_words=words, hero_word=args.hero)
+        print(json.dumps(res, indent=2))
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ import androidx.annotation.StringRes
 import app.concat.editor.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import app.concat.editor.ui.icons.ConcatIcons
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -138,6 +140,10 @@ fun CatalogueSheet(shelf: Shelf, catalogue: CatalogueViewModel, editor: EditorVi
     LaunchedEffect(Unit) { catalogue.load() }
 
     val offered = state.packages.filter { it.kind in kinds }
+    val appliedIds = remember(clip?.id, clip?.videoEffects, clip?.filters) {
+        if (clip == null) emptySet()
+        else (clip.videoEffects.map { it.id } + clip.filters.map { it.id }).toSet()
+    }
     val shown = offered.filter { pkg ->
         (category == null || pkg.category == category) &&
             (query.isBlank() || listOf(pkg.name, pkg.category, pkg.description).any { it.contains(query.trim(), ignoreCase = true) })
@@ -178,9 +184,13 @@ fun CatalogueSheet(shelf: Shelf, catalogue: CatalogueViewModel, editor: EditorVi
                             Text(group, color = Palette.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
                         }
                         items(packages, key = { it.id }) { pkg ->
-                            PackageTile(pkg, enabled = clip != null || shelf == Shelf.Transitions) {
-                                editor.applyPackage(pkg.kind, pkg.id, pkg.name)
-                                if (pkg.params.any { it.sliderable }) tab = 1
+                            PackageTile(
+                                pkg = pkg,
+                                selected = pkg.id in appliedIds,
+                                enabled = clip != null || shelf == Shelf.Transitions,
+                            ) {
+                                val added = editor.applyPackage(pkg.kind, pkg.id, pkg.name)
+                                if (added && pkg.params.any { it.sliderable }) tab = 1
                             }
                         }
                     }
@@ -194,14 +204,16 @@ fun CatalogueSheet(shelf: Shelf, catalogue: CatalogueViewModel, editor: EditorVi
 }
 
 @Composable
-private fun PackageTile(pkg: PackageInfo, enabled: Boolean, onClick: () -> Unit) {
+private fun PackageTile(pkg: PackageInfo, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
     Column(
-        Modifier.clip(RoundedCornerShape(10.dp)).clickable(enabled = enabled, onClick = onClick).padding(4.dp),
+        Modifier.clip(shape).clickable(enabled = enabled, onClick = onClick).padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))
-                .background(Palette.raised),
+            Modifier.fillMaxWidth().aspectRatio(1f).clip(shape)
+                .background(Palette.raised)
+                .border(if (selected) 2.dp else 0.dp, if (selected) Palette.accent else Color.Transparent, shape),
             contentAlignment = Alignment.Center,
         ) {
             PackageCardArtwork(
@@ -210,11 +222,19 @@ private fun PackageTile(pkg: PackageInfo, enabled: Boolean, onClick: () -> Unit)
                 alpha = if (enabled) 1f else 0.45f,
                 iconSize = 26.dp,
             )
+            if (selected) {
+                Box(
+                    Modifier.size(22.dp).clip(CircleShape).background(Palette.accent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(ConcatIcons.Check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                }
+            }
         }
         Spacer(Modifier.height(4.dp))
         Text(
             pkg.name,
-            color = if (enabled) Palette.text else Palette.muted,
+            color = if (selected) Palette.accent else if (enabled) Palette.text else Palette.muted,
             fontSize = 11.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -247,7 +267,31 @@ private fun AdjustChain(clip: Clip?, kinds: List<String>, catalogue: CatalogueVi
         SectionLabel(stringResource(R.string.phoneCatalogue_nothingApplied))
         return
     }
-    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    if (clip.kind != ClipKind.Transition) {
+        val anyEnabled = links.any { it.third.enabled }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilterChip(
+                selected = !anyEnabled,
+                onClick = { editor.toggleLinksEnabled(clip.id, links, enable = !anyEnabled) },
+                leadingIcon = {
+                    Icon(
+                        if (anyEnabled) ConcatIcons.Eye else ConcatIcons.EyeOff,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                label = { Text(stringResource(R.string.clipInspector_enhanceBefore)) },
+            )
+            TextButton(onClick = { editor.removeLinks(clip.id, links.map { it.first to it.second }) }) {
+                Text(stringResource(R.string.shortcuts_resetAll))
+            }
+        }
+    }
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items(links, key = { "${clip.id}/${it.first}/${it.second}/${it.third.id}" }) { (field, index, link) ->
             LinkCard(clip, field, index, link, catalogue.find(link.id), editor, removable = clip.kind != ClipKind.Transition)
         }

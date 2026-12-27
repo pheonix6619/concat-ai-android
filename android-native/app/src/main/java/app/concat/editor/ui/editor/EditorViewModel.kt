@@ -300,12 +300,23 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      * (`filters`). A transition is a clip of its own, centred on the cut
      * into the selected clip, or at the playhead with nothing selected.
      */
-    fun applyPackage(kind: String, packageId: String, name: String) {
+    /**
+     * Toggles a package on the selected clip: 1st tap applies it, 2nd tap
+     * removes all matching links (one undo step) instead of stacking duplicates.
+     * Returns true if added, false if removed/unselected.
+     */
+    fun applyPackage(kind: String, packageId: String, name: String): Boolean {
         if (kind == "transition") {
             val clip = selectedClip()
             if (clip?.kind == ClipKind.Transition) {
-                // A transition clip selected: this one in its place, at its
-                // defaults, one undo step. A transition's package is the clip.
+                if (clip.videoEffects.firstOrNull()?.id == packageId) {
+                    change(t(R.string.common_remove)) {
+                        val view = apply(Commands.removeClips(listOf(clip.id), ripple = false))
+                        _ui.update { it.copy(selected = null) }
+                        view
+                    }
+                    return false
+                }
                 change(t(R.string.clipInspector_transition)) {
                     val view = apply(
                         Commands.batch(
@@ -318,7 +329,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                     view.createdId?.let { id -> _ui.update { it.copy(selected = id) } }
                     view
                 }
-                return
+                return true
             }
             val at = clip?.start ?: _ui.value.position
             val start = (at - 0.5).coerceAtLeast(0.0)
@@ -327,12 +338,57 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 view.createdId?.let { id -> _ui.update { it.copy(selected = id) } }
                 view
             }
-            return
+            return true
         }
-        val clip = selectedClip() ?: return say(t(R.string.phoneEditor_selectClipFirst))
+        val clip = selectedClip() ?: run {
+            say(t(R.string.phoneEditor_selectClipFirst))
+            return false
+        }
         val field = if (kind == "audio") "filters" else "videoEffects"
-        val chain = (if (kind == "audio") clip.filters else clip.videoEffects).map { it.raw }
+        val links = if (kind == "audio") clip.filters else clip.videoEffects
+        if (links.any { it.id == packageId }) {
+            drainLiveChains()
+            val remaining = links.filter { it.id != packageId }.map { it.raw }
+            change(t(R.string.common_remove)) { apply(Commands.setChain(clip.id, field, remaining)) }
+            return false
+        }
+        val chain = links.map { it.raw }
         change(name) { apply(Commands.setChain(clip.id, field, chain + AppliedEffect.fresh(packageId))) }
+        return true
+    }
+
+    private fun drainLiveChains() {
+        while (liveChains.tryReceive().isSuccess) {
+            // drop stale slider drag before explicit remove or toggle
+        }
+    }
+
+    /** Temporarily bypasses or re-enables all links in [links] on [clipId] for Before/After comparison. */
+    fun toggleLinksEnabled(clipId: String, links: List<Triple<String, Int, AppliedEffect>>, enable: Boolean) {
+        val clip = _ui.value.view?.clip(clipId) ?: return
+        if (links.isEmpty()) return
+        drainLiveChains()
+        val commands = listOf("videoEffects", "filters").mapNotNull { field ->
+            val affected = links.filter { it.first == field }.map { it.second }.toSet()
+            if (affected.isEmpty()) return@mapNotNull null
+            val chain = (if (field == "filters") clip.filters else clip.videoEffects).mapIndexed { i, link ->
+                if (i in affected) JSONObject(link.raw.toString()).put("enabled", enable) else link.raw
+            }
+            Commands.setChain(clip.id, field, chain)
+        }
+        change(t(R.string.clipInspector_enhanceBefore)) {
+            apply(if (commands.size == 1) commands[0] else Commands.batch(commands))
+        }
+    }
+
+    /** Rotates the selected clip 90 degrees clockwise (InShot / VN-style quick rotate). */
+    fun rotate90() {
+        val clip = selectedClip() ?: return
+        if (!clip.placeable) return
+        val next = ((kotlin.math.round(clip.rotation / 90.0) * 90.0) + 90.0) % 360.0
+        change(t(R.string.timelinePane_rotate)) {
+            apply(Commands.setClipTransform(clip.id, clip.scale, clip.offsetX, clip.offsetY, next))
+        }
     }
 
     private val liveChains = Channel<Triple<String, String, List<JSONObject>>>(Channel.CONFLATED)
@@ -372,6 +428,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     fun removeLink(clipId: String, field: String, index: Int) {
         val clip = _ui.value.view?.clip(clipId) ?: return
+        drainLiveChains()
         val chain = (if (field == "filters") clip.filters else clip.videoEffects).map { it.raw }.toMutableList()
         if (index !in chain.indices) return
         chain.removeAt(index)
@@ -382,6 +439,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     fun removeLinks(clipId: String, links: List<Pair<String, Int>>) {
         val clip = _ui.value.view?.clip(clipId) ?: return
         if (links.isEmpty()) return
+        drainLiveChains()
         val commands = listOf("videoEffects", "filters").mapNotNull { field ->
             val gone = links.filter { it.first == field }.map { it.second }.toSet()
             if (gone.isEmpty()) return@mapNotNull null
