@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -114,6 +115,8 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
         ) {
             item { Heading(stringResource(R.string.settings_language)) }
             item { LanguageRow() }
+            item { Heading(stringResource(R.string.common_preview)) }
+            item { PreviewQualityCard() }
             item { Heading(stringResource(R.string.settings_automation)) }
             item {
                 AutomationCard(
@@ -187,6 +190,39 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
             confirmButton = { TextButton(onClick = model.models::dismissError) { Text(stringResource(R.string.phoneCommon_ok)) } },
             text = { Text(message) },
         )
+    }
+}
+
+@Composable
+private fun PreviewQualityCard() {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { PreviewPrefs.load(context) }
+    val quality by PreviewPrefs.quality.collectAsStateWithLifecycle()
+    val backend by PreviewPrefs.backend.collectAsStateWithLifecycle()
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(stringResource(R.string.phoneExport_quality), color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PreviewQuality.entries.forEach { option ->
+                FilterChip(
+                    selected = quality == option,
+                    onClick = { PreviewPrefs.setQuality(context, option) },
+                    label = { Text(stringResource(option.label)) },
+                )
+            }
+        }
+        Text(stringResource(R.string.settings_gpu), color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PreviewBackend.entries.forEach { option ->
+                FilterChip(
+                    selected = backend == option,
+                    onClick = { PreviewPrefs.setBackend(context, option) },
+                    label = { Text(option.title) },
+                )
+            }
+        }
     }
 }
 

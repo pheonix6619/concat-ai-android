@@ -98,6 +98,8 @@ import app.concat.editor.ui.components.ConcatIcon
 import app.concat.editor.ui.components.IconAction
 import app.concat.editor.ui.components.ToolButton
 import app.concat.editor.ui.icons.ConcatIcons
+import app.concat.editor.ui.settings.PreviewPrefs
+import app.concat.editor.ui.settings.PreviewQuality
 import app.concat.editor.ui.shortTimecode
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
@@ -321,6 +323,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
               }
             },
             transport = {
+              LaunchedEffect(Unit) { PreviewPrefs.load(application) }
+              val previewQuality by PreviewPrefs.quality.collectAsStateWithLifecycle()
               Transport(
                 position = ui.position,
                 duration = view?.duration ?: 0.0,
@@ -332,6 +336,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                     clip.keyedAt(at, 0.5 / ((view?.fps ?: 30.0) * clip.duration.coerceAtLeast(1e-6)))
                 },
                 fullscreen = fullscreen,
+                quality = previewQuality,
+                onQuality = model::cyclePreviewQuality,
                 onPlay = model::togglePlay,
                 onUndo = model::undo,
                 onRedo = model::redo,
@@ -627,6 +633,8 @@ private fun Transport(
     canRedo: Boolean,
     keyframe: Boolean?,
     fullscreen: Boolean,
+    quality: PreviewQuality,
+    onQuality: () -> Unit,
     onPlay: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
@@ -659,6 +667,24 @@ private fun Transport(
             }
             IconAction(ConcatIcons.Undo, stringResource(R.string.studio_undo), onUndo, enabled = canUndo, size = 20.dp, box = 36.dp)
             IconAction(ConcatIcons.Redo, stringResource(R.string.studio_redo), onRedo, enabled = canRedo, size = 20.dp, box = 36.dp)
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(Radii.sm))
+                    .background(if (quality == PreviewQuality.Full) Color.Transparent else ConcatColors.raised)
+                    .clickable(onClick = onQuality)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    when (quality) {
+                        PreviewQuality.Full -> "1x"
+                        PreviewQuality.Half -> "1/2"
+                        PreviewQuality.Quarter -> "1/4"
+                    },
+                    style = ConcatType.caption,
+                    color = if (quality == PreviewQuality.Full) ConcatColors.fgDim else ConcatColors.accent,
+                )
+            }
             IconAction(ConcatIcons.Maximize, stringResource(if (fullscreen) R.string.phoneEditor_leaveFullScreen else R.string.phoneEditor_fullScreen), onFullscreen, size = 18.dp, box = 36.dp,
                 tint = if (fullscreen) ConcatColors.accent else ConcatColors.fg)
         }

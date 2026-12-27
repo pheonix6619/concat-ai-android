@@ -25,6 +25,7 @@ import app.concat.editor.api.ShapeCard
 import app.concat.editor.api.errorMessage
 import app.concat.editor.api.wasCancelled
 import app.concat.editor.concat
+import app.concat.editor.ui.settings.PreviewPrefs
 import app.concat.editor.engine.PreviewBridge
 import app.concat.editor.export.ExportChoice
 import java.io.File
@@ -104,7 +105,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 _ui.update { it.copy(view = view) }
                 val made = withContext(Dispatchers.IO) { api.engine.preview(path).also { it.refresh() } }
                 preview = made
-                pending?.let { (surface, width, height) -> made.attachSurface(surface, width, height, MODE) }
+                pending?.let { (surface, width, height) -> attachScaled(made, surface, width, height) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -179,7 +180,32 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     fun surfaceChanged(surface: Surface, width: Int, height: Int) {
         pending = Triple(surface, width, height)
-        preview?.attachSurface(surface, width, height, MODE)
+        preview?.let { attachScaled(it, surface, width, height) }
+    }
+
+    private fun attachScaled(target: PreviewBridge, surface: Surface, width: Int, height: Int) {
+        val context = getApplication<Application>()
+        PreviewPrefs.load(context)
+        val scale = PreviewPrefs.quality.value.scale
+        val mode = PreviewPrefs.backend.value.mode
+        val scaledW = (width * scale).toInt().coerceAtLeast(160).coerceAtMost(width.coerceAtLeast(160))
+        val scaledH = (height * scale).toInt().coerceAtLeast(160).coerceAtMost(height.coerceAtLeast(160))
+        target.attachSurface(surface, scaledW, scaledH, mode)
+    }
+
+    /** Cycles preview resolution (Full -> Half -> Quarter -> Full) and reattaches live. */
+    fun cyclePreviewQuality() {
+        val context = getApplication<Application>()
+        PreviewPrefs.load(context)
+        val entries = app.concat.editor.ui.settings.PreviewQuality.entries
+        val next = entries[(PreviewPrefs.quality.value.ordinal + 1) % entries.size]
+        PreviewPrefs.setQuality(context, next)
+        val shown = preview
+        val pendingSurface = pending
+        if (shown != null && pendingSurface != null) {
+            attachScaled(shown, pendingSurface.first, pendingSurface.second, pendingSurface.third)
+        }
+        say(context.getString(R.string.common_preview) + ": " + context.getString(next.label))
     }
 
     fun surfaceDestroyed() {
@@ -941,8 +967,6 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     companion object {
         private const val TAG = "concat-editor"
-        /** Vulkan, falling back to OpenGL ES inside the engine. */
-        private const val MODE = "vulkan"
         /** The projects screen's card for a project: its frame and its facts, in its folder. */
         const val THUMBNAIL = ".concat-thumb.png"
         const val CARD = ".concat-card.json"
