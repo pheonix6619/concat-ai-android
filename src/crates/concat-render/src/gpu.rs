@@ -2393,14 +2393,27 @@ impl WgpuCompositor {
         };
         let mut overdue = None;
         loop {
+            if self.dead() {
+                drop(overdue);
+                return Err(wgpu::PollError::Timeout);
+            }
             let look = std::time::Instant::now();
-            match self.device.poll(wgpu::PollType::Wait {
-                submission_index: submission.clone(),
-                timeout: Some(WAIT_SLICE.min(limit)),
-            }) {
-                Ok(_) => return Ok(()),
-                Err(wgpu::PollError::Timeout) => {}
-                Err(error) => return Err(error),
+            let polled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                self.device.poll(wgpu::PollType::Wait {
+                    submission_index: submission.clone(),
+                    timeout: Some(WAIT_SLICE.min(limit)),
+                })
+            }));
+            match polled {
+                Ok(Ok(_)) => return Ok(()),
+                Ok(Err(wgpu::PollError::Timeout)) => {}
+                Ok(Err(error)) => return Err(error),
+                Err(_) => {
+                    self.gone.store(true, std::sync::atomic::Ordering::Relaxed);
+                    log::warn!("gpu: device.poll panicked (parent device lost); falling back");
+                    drop(overdue);
+                    return Err(wgpu::PollError::Timeout);
+                }
             }
             // A backend that cannot wait - OpenGL's, when its fence will
             // not be waited on - answers at once: not spun on.
@@ -2500,7 +2513,15 @@ impl WgpuCompositor {
                     {
                         return None;
                     }
-                    let _ = self.device.poll(wgpu::PollType::Poll);
+                    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        let _ = self.device.poll(wgpu::PollType::Poll);
+                    }))
+                    .is_err()
+                    {
+                        self.gone.store(true, std::sync::atomic::Ordering::Relaxed);
+                        log::warn!("gpu: device.poll panicked during readback; marking device lost");
+                        return None;
+                    }
                 }
             }
         }

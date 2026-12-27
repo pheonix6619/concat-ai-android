@@ -832,7 +832,14 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
             // The driver's word that the device is gone arrives when the
             // device is polled; without this a draw on a lost device fails
             // in whichever step touches it first and never says why.
-            let _ = self.gpu.device.poll(wgpu::PollType::Poll);
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _ = self.gpu.device.poll(wgpu::PollType::Poll);
+            }))
+            .is_err()
+            {
+                self.gpu.lost.store(true, Ordering::Relaxed);
+                return Err("the GPU device was lost".to_owned());
+            }
             if self.gpu.lost.load(Ordering::Relaxed) {
                 return Err("the GPU device was lost".to_owned());
             }

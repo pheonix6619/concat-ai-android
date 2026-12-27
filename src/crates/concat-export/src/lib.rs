@@ -1744,7 +1744,9 @@ fn ground_layer(ground: Frame) -> PlannedLayer {
 /// with neither, which is said in words a person can act on.
 fn best_compositor() -> Result<WgpuCompositor, String> {
     headless_sibling()
+        .filter(|compositor| !compositor.lost())
         .or_else(WgpuCompositor::new)
+        .filter(|compositor| !compositor.lost())
         .ok_or_else(|| NO_RENDERER.to_owned())
 }
 
@@ -1976,14 +1978,16 @@ fn render_picture(
     // answered on that device again before anything else (see `recovered`).
     let lent = compositor.is_some();
     let gpu = match compositor {
-        Some(lent) => Some(lent),
+        Some(lent) if !lent.lost() => Some(lent),
+        Some(dead) => {
+            log::warn!("export: lent GPU device is already lost; falling back to CPU");
+            drop(dead);
+            None
+        }
         None => match best_compositor() {
             Ok(gpu) => Some(gpu),
-            // Asked to draw in software where there is no software
-            // adapter - a Mac - there is no device at all, and the CPU
-            // draws the file, as the previews' last rung does (#994).
-            Err(_) if concat_render::gpu::software_asked() => None,
-            Err(error) => return Err(error.into()),
+            // A lost or missing GPU falls back cleanly to the CPU compositor.
+            Err(_) => None,
         },
     };
     let drawer = match gpu {
