@@ -26,6 +26,7 @@ import app.concat.editor.api.errorMessage
 import app.concat.editor.api.wasCancelled
 import app.concat.editor.concat
 import app.concat.editor.ui.settings.PreviewPrefs
+import app.concat.editor.ui.settings.PreviewQuality
 import app.concat.editor.engine.PreviewBridge
 import app.concat.editor.export.ExportChoice
 import java.io.File
@@ -197,7 +198,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     fun cyclePreviewQuality() {
         val context = getApplication<Application>()
         PreviewPrefs.load(context)
-        val entries = app.concat.editor.ui.settings.PreviewQuality.entries
+        val entries = PreviewQuality.entries
         val next = entries[(PreviewPrefs.quality.value.ordinal + 1) % entries.size]
         PreviewPrefs.setQuality(context, next)
         val shown = preview
